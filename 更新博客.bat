@@ -2,45 +2,57 @@
 setlocal
 cd /d "%~dp0"
 
-echo === 正在提交并推送博客更新 ===
+echo === 提交并推送博客更新 ===
+echo.
 
-echo [1/4] 检查代理连接（Clash 7897）...
-curl.exe -s -o NUL --connect-timeout 5 --proxy socks5h://127.0.0.1:7897 https://github.com
-if errorlevel 1 (
-    echo.
-    echo [错误] 连不上代理 127.0.0.1:7897，请先打开 Clash 再重试。
-    echo.
-    pause
-    exit /b 1
-)
+echo [1/4] 检查 GitHub 连接，走 Watt Toolkit 加速...
+git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=15 ls-remote --heads origin >nul 2>nul
+if errorlevel 1 goto nogithub
 
-echo [2/4] 添加文件...
+echo [2/4] 清理旧的代理设置...
+git config --local --unset http.proxy >nul 2>nul
+git config --local --unset https.proxy >nul 2>nul
+
+echo [3/4] 添加并提交...
 git add .
-if errorlevel 1 (
-    echo [错误] git add 失败，请把上方红色报错发给我。
-    pause
-    exit /b 1
-)
+if errorlevel 1 goto addfail
 
-set /p msg=请输入本次提交说明（直接回车则使用当前时间）: 
+set /p msg=请输入本次提交说明，直接回车用当前时间: 
 if "%msg%"=="" set "msg=update %date% %time%"
-
-echo [3/4] 提交...
 git commit -m "%msg%"
-if errorlevel 1 echo [提示] 没有新改动可提交，继续尝试推送。
+if errorlevel 1 echo [提示] 没有新改动可提交，继续推送。
 
-echo [4/4] 推送...
+echo [4/4] 推送到 GitHub...
 git push
-if errorlevel 1 (
-    echo.
-    echo [错误] 推送失败，请把上方红色报错发给我，或检查：
-    echo   1. Clash 代理是否已开启
-    echo   2. 如果弹出账号密码：用户名填 GitHub 用户名，密码填个人访问令牌（PAT），不是网页登录密码
-    echo.
-    pause
-    exit /b 1
-)
+if errorlevel 1 goto pushfail
 
 echo.
-echo === 完成，已成功推送到 GitHub ===
+echo === 完成，已推送到 GitHub ===
 pause
+exit /b 0
+
+:nogithub
+echo.
+echo [错误] 连不上 GitHub。
+echo   1. 打开 Watt Toolkit，也就是瓦特工具箱
+echo   2. 在 网络加速 里勾选 GitHub，确认状态显示 已加速
+echo   3. 再重新运行本脚本
+echo.
+pause
+exit /b 1
+
+:addfail
+echo [错误] git add 失败，请把上面的报错发给我。
+pause
+exit /b 1
+
+:pushfail
+echo.
+echo [错误] 推送失败，常见原因：
+echo   1. Watt Toolkit 没开，或没勾选 GitHub
+echo   2. SSL 证书不受信任：在 Watt Toolkit 设置里导出证书，然后执行
+echo      git config --global http.sslCAInfo 证书路径
+echo   3. 需要登录：用户名填 GitHub 用户名，密码填 PAT 个人访问令牌
+echo.
+pause
+exit /b 1
