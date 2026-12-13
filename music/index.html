@@ -1,0 +1,449 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>随机播放</title>
+<script>
+  // 在 iframe 里（飞书）保持透明，让文档底色透上来；独立打开时给页面一个像样的底色
+  try {
+    if (window.self === window.top) document.documentElement.classList.add("standalone");
+  } catch (err) {
+    document.documentElement.classList.add("standalone");
+  }
+</script>
+<style>
+  html.standalone { background: #f4f5f7; }
+  @media (prefers-color-scheme: dark) {
+    html.standalone:not([data-theme="light"]) { background: #131418; }
+  }
+  html.standalone[data-theme="dark"] { background: #131418; }
+
+  :root {
+    --card: #ffffff;
+    --fg: #16181d;
+    --sub: #717885;
+    --line: rgba(15, 20, 30, 0.1);
+    --accent: #3370ff;
+    --accent-soft: rgba(51, 112, 255, 0.22);
+    --shadow: 0 1px 2px rgba(15, 20, 30, 0.06), 0 10px 28px rgba(15, 20, 30, 0.1);
+    --shadow-hover: 0 2px 6px rgba(15, 20, 30, 0.08), 0 16px 36px rgba(15, 20, 30, 0.14);
+    --hover: rgba(15, 20, 30, 0.06);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --card: #24262c;
+      --fg: #f0f2f5;
+      --sub: #a0a7b3;
+      --line: rgba(255, 255, 255, 0.09);
+      --accent: #4c7dff;
+      --accent-soft: rgba(76, 125, 255, 0.3);
+      --shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 12px 30px rgba(0, 0, 0, 0.45);
+      --shadow-hover: 0 2px 8px rgba(0, 0, 0, 0.4), 0 18px 40px rgba(0, 0, 0, 0.5);
+      --hover: rgba(255, 255, 255, 0.08);
+    }
+  }
+  :root[data-theme="dark"] {
+    --card: #24262c;
+    --fg: #f0f2f5;
+    --sub: #a0a7b3;
+    --line: rgba(255, 255, 255, 0.09);
+    --accent: #4c7dff;
+    --accent-soft: rgba(76, 125, 255, 0.3);
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 12px 30px rgba(0, 0, 0, 0.45);
+    --shadow-hover: 0 2px 8px rgba(0, 0, 0, 0.4), 0 18px 40px rgba(0, 0, 0, 0.5);
+    --hover: rgba(255, 255, 255, 0.08);
+  }
+
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    padding: 10px;
+    display: grid;
+    place-items: center;
+    background: transparent;
+    color: var(--fg);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI Variable", "Segoe UI",
+      "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+    overflow: hidden;
+    touch-action: manipulation;
+  }
+
+  .player {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    max-width: 430px;
+    padding: 8px 10px 8px 8px;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    box-shadow: var(--shadow);
+    overflow: hidden;
+    cursor: pointer;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+    transition: box-shadow 0.25s ease;
+  }
+  .player:hover { box-shadow: var(--shadow-hover); }
+  .player:focus-visible { outline: 2px solid var(--accent-soft); outline-offset: 2px; }
+
+  .play {
+    flex: none;
+    width: 46px;
+    height: 46px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    color: #fff;
+    background: var(--accent);
+    box-shadow: 0 6px 16px rgba(51, 112, 255, 0.28);
+    cursor: pointer;
+    transition: transform 0.15s ease, box-shadow 0.2s ease;
+  }
+  .play:hover { transform: translateY(-1px); }
+  .play:active { transform: scale(0.95); }
+  .play svg { width: 21px; height: 21px; fill: currentColor; display: block; }
+  #ico-pause { display: none; }
+  .player.playing #ico-play { display: none; }
+  .player.playing #ico-pause { display: block; }
+
+  .player.needs-tap .play { animation: tap 2.4s ease-in-out infinite; }
+  @keyframes tap {
+    0%, 100% { box-shadow: 0 6px 16px rgba(51, 112, 255, 0.28); }
+    50% { box-shadow: 0 6px 16px rgba(51, 112, 255, 0.28), 0 0 0 7px var(--accent-soft); }
+  }
+
+  .title {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 0 2px;
+    font-size: clamp(13px, 4.4vw, 15px);
+    font-weight: 500;
+    letter-spacing: 0.2px;
+    line-height: 1.35;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .title.idle { font-weight: 500; color: var(--sub); }
+
+  .next {
+    flex: none;
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    border: 0;
+    border-radius: 11px;
+    display: grid;
+    place-items: center;
+    color: var(--sub);
+    background: transparent;
+    cursor: pointer;
+    transition: background 0.18s ease, color 0.18s ease, transform 0.15s ease;
+  }
+  .next:hover { background: var(--hover); color: var(--fg); }
+  .next:active { transform: scale(0.94); }
+  .next svg {
+    width: 18px;
+    height: 18px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.9;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .progress {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 2px;
+    pointer-events: none;
+  }
+  .progress span {
+    display: block;
+    width: 0;
+    height: 100%;
+    background: var(--accent);
+    opacity: 0.6;
+    transition: width 0.25s linear;
+  }
+  .player.playing .progress span { opacity: 0.85; }
+
+  @media (prefers-reduced-motion: reduce) {
+    .player, .play, .next { transition: none; }
+    .player.needs-tap .play { animation: none; }
+    .progress span { transition: none; }
+  }
+</style>
+</head>
+<body>
+  <main class="player" id="player" role="group" aria-label="随机播放器">
+    <button class="play" id="play" type="button" aria-label="播放" title="播放 / 暂停">
+      <svg id="ico-play" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M9 5.2v13.6c0 .9 1 1.4 1.7.9l9.2-6.4c.6-.4.6-1.4 0-1.8L10.7 4.3C10 3.8 9 4.3 9 5.2Z" />
+      </svg>
+      <svg id="ico-pause" viewBox="0 0 24 24" aria-hidden="true">
+        <rect x="7" y="5" width="3.6" height="14" rx="1.5" />
+        <rect x="13.4" y="5" width="3.6" height="14" rx="1.5" />
+      </svg>
+    </button>
+
+    <div class="title idle" id="title">准备中…</div>
+
+    <button class="next" id="next" type="button" aria-label="随机下一首" title="随机下一首">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M16.6 3.4h4v4" />
+        <path d="M3.4 7h3.3c1.7 0 3.2.9 4.1 2.3l2.4 3.9c.9 1.4 2.4 2.3 4.1 2.3h3.3" />
+        <path d="M16.6 20.6h4v-4" />
+        <path d="M3.4 17h3.3c1.7 0 3.2-.9 4.1-2.3l2.4-3.9c.9-1.4 2.4-2.3 4.1-2.3h3.3" />
+      </svg>
+    </button>
+
+    <div class="progress"><span id="bar"></span></div>
+  </main>
+
+  <script id="library" type="application/json">[{"title":"Call of Silence","url":"songs/Call%20of%20Silence%20-%20%E6%BE%A4%E9%87%8E%E5%BC%98%E4%B9%8B.mp3"},{"title":"Call your name _Gv_","url":"songs/Call%20your%20name%20_Gv_%20-%20%E6%BE%A4%E9%87%8E%E5%BC%98%E4%B9%8B.mp3"},{"title":"Cry For Me","url":"songs/Cry%20For%20Me%20-%20Echo%E8%89%BE%E6%AD%8C.mp3"},{"title":"secret base ~君がくれたもの~ (10 years after Ver.)","url":"songs/secret%20base%20~%E5%90%9B%E3%81%8C%E3%81%8F%E3%82%8C%E3%81%9F%E3%82%82%E3%81%AE~%20%2810%20years%20after%20Ver.%29%20-%20%E8%8C%85%E9%87%8E%E6%84%9B%E8%A1%A3.mp3"},{"title":"Speed of Light","url":"songs/Speed%20of%20Light%20-%20%E5%A1%9E%E5%A3%AC%E5%94%B1%E7%89%87-MSR.mp3"},{"title":"だから僕は音楽を辞めた","url":"songs/%E3%81%A0%E3%81%8B%E3%82%89%E5%83%95%E3%81%AF%E9%9F%B3%E6%A5%BD%E3%82%92%E8%BE%9E%E3%82%81%E3%81%9F%20-%20%E3%83%A8%E3%83%AB%E3%82%B7%E3%82%AB.mp3"},{"title":"冬眠","url":"songs/%E5%86%AC%E7%9C%A0%20-%20%E5%8F%B8%E5%8D%97.mp3"},{"title":"嘘月","url":"songs/%E5%98%98%E6%9C%88%20-%20%E3%83%A8%E3%83%AB%E3%82%B7%E3%82%AB.mp3"},{"title":"失眠","url":"songs/%E5%A4%B1%E7%9C%A0%20-%20Suki%E5%88%98%E8%88%92%E5%A6%A4.mp3"},{"title":"小半","url":"songs/%E5%B0%8F%E5%8D%8A%20-%20%E9%99%88%E7%B2%92.mp3"},{"title":"打上花火","url":"songs/%E6%89%93%E4%B8%8A%E8%8A%B1%E7%81%AB%20-%20Daoko.mp3"},{"title":"把回忆拼好给你","url":"songs/%E6%8A%8A%E5%9B%9E%E5%BF%86%E6%8B%BC%E5%A5%BD%E7%BB%99%E4%BD%A0%20-%20DJ%E5%A4%A7%E5%A4%A7%E6%80%AA.mp3"},{"title":"日不落","url":"songs/%E6%97%A5%E4%B8%8D%E8%90%BD%20-%20%E8%94%A1%E4%BE%9D%E6%9E%97.mp3"},{"title":"樱花草","url":"songs/%E6%A8%B1%E8%8A%B1%E8%8D%89%20-%20Sweety.mp3"},{"title":"江南-林俊杰","url":"songs/%E6%B1%9F%E5%8D%97-%E6%9E%97%E4%BF%8A%E6%9D%B0.mp3"},{"title":"直到大地变成一颗酸橙","url":"songs/%E7%9B%B4%E5%88%B0%E5%A4%A7%E5%9C%B0%E5%8F%98%E6%88%90%E4%B8%80%E9%A2%97%E9%85%B8%E6%A9%99%20-%20%E5%A1%9E%E5%A3%AC%E5%94%B1%E7%89%87-MSR.mp3"},{"title":"美人鱼-林俊杰(1)","url":"songs/%E7%BE%8E%E4%BA%BA%E9%B1%BC-%E6%9E%97%E4%BF%8A%E6%9D%B0%281%29.mp3"},{"title":"群青","url":"songs/%E7%BE%A4%E9%9D%92%20-%20YOASOBI.mp3"},{"title":"老人と海","url":"songs/%E8%80%81%E4%BA%BA%E3%81%A8%E6%B5%B7%20-%20%E3%83%A8%E3%83%AB%E3%82%B7%E3%82%AB.mp3"},{"title":"言って。","url":"songs/%E8%A8%80%E3%81%A3%E3%81%A6%E3%80%82%20-%20%E3%83%A8%E3%83%AB%E3%82%B7%E3%82%AB.mp3"},{"title":"酸橙色信笺","url":"songs/%E9%85%B8%E6%A9%99%E8%89%B2%E4%BF%A1%E7%AC%BA%20-%20%E5%A1%9E%E5%A3%AC%E5%94%B1%E7%89%87-MSR.mp3"},{"title":"铁花飞","url":"songs/%E9%93%81%E8%8A%B1%E9%A3%9E%20-%20Mili.mp3"},{"title":"雲と幽霊","url":"songs/%E9%9B%B2%E3%81%A8%E5%B9%BD%E9%9C%8A%20-%20%E3%83%A8%E3%83%AB%E3%82%B7%E3%82%AB.mp3"}]</script>
+  <audio id="audio" preload="auto"></audio>
+  <input type="file" id="picker" webkitdirectory multiple hidden />
+
+<script>
+(function () {
+  "use strict";
+
+  var params = new URLSearchParams(location.search);
+  var theme = params.get("theme");
+  if (theme === "dark" || theme === "light") {
+    document.documentElement.setAttribute("data-theme", theme);
+  }
+
+  var baked = [];
+  var libNode = document.getElementById("library");
+  if (libNode) {
+    try {
+      baked = JSON.parse(libNode.textContent || "[]");
+    } catch (err) {
+      baked = [];
+    }
+  }
+
+  var el = {
+    player: document.getElementById("player"),
+    play: document.getElementById("play"),
+    title: document.getElementById("title"),
+    next: document.getElementById("next"),
+    bar: document.getElementById("bar"),
+    audio: document.getElementById("audio"),
+    picker: document.getElementById("picker")
+  };
+
+  var state = {
+    tracks: [],
+    order: [],       // 洗好的牌，pop 一张放一首，放完一轮再洗
+    current: null,
+    failures: 0
+  };
+
+  function shuffle(list) {
+    for (var i = list.length - 1; i > 0; i -= 1) {
+      var j = Math.floor(Math.random() * (i + 1));
+      var tmp = list[i];
+      list[i] = list[j];
+      list[j] = tmp;
+    }
+    return list;
+  }
+
+  function setTitle(text, idle) {
+    el.title.textContent = text;
+    el.title.title = text;
+    el.title.classList.toggle("idle", Boolean(idle));
+  }
+
+  function setPlaying(on) {
+    el.player.classList.toggle("playing", on);
+    el.play.setAttribute("aria-label", on ? "暂停" : "播放");
+    if (on) el.player.classList.remove("needs-tap");
+  }
+
+  function setProgress(ratio) {
+    var r = Math.max(0, Math.min(1, ratio || 0));
+    el.bar.style.width = (r * 100).toFixed(2) + "%";
+  }
+
+  var AUDIO_RE = /\.(mp3|flac|m4a|aac|wav|ogg|oga|opus|wma|ape|aif|aiff|alac|mp4)$/i;
+  var objectUrls = [];
+
+  function cleanFileName(name) {
+    var s = name.replace(/\.[^.]+$/, "").trim();
+    s = s.replace(/^\s*\[?\d{1,3}\]?\s*[.\-_、．:：]\s*/, "");
+    var cut = s.lastIndexOf(" - ");
+    if (cut > 0) {
+      var head = s.slice(0, cut).trim();
+      if (head) s = head;
+    }
+    return s || name;
+  }
+
+  // 没连上本地服务时（比如直接双击 html），退化成手动选一次文件夹
+  function enterPickMode() {
+    if (state.tracks.length) return;
+    setTitle("点这里选歌曲文件夹", true);
+    el.player.classList.add("needs-tap");
+  }
+
+  el.picker.addEventListener("change", function () {
+    var files = Array.prototype.slice.call(el.picker.files || []);
+    el.picker.value = "";
+    var audio = files.filter(function (f) { return AUDIO_RE.test(f.name); });
+    if (!audio.length) {
+      setTitle("这个文件夹里没有音频", true);
+      return;
+    }
+    el.audio.pause();
+    objectUrls.forEach(function (url) { URL.revokeObjectURL(url); });
+    objectUrls = [];
+    state.tracks = audio.map(function (f) {
+      var url = URL.createObjectURL(f);
+      objectUrls.push(url);
+      return { title: cleanFileName(f.name), url: url, file: f.name };
+    });
+    state.order = [];
+    state.current = null;
+    playNext();
+  });
+
+  function nextIndex() {
+    if (!state.order.length) {
+      state.order = shuffle(state.tracks.map(function (_, i) { return i; }));
+      // 新一轮的第一首别跟刚放完的重复
+      var last = state.order.length - 1;
+      if (last > 0 && state.tracks[state.order[last]] === state.current) {
+        var tmp = state.order[last];
+        state.order[last] = state.order[0];
+        state.order[0] = tmp;
+      }
+    }
+    return state.order.pop();
+  }
+
+  function announce(track) {
+    if (!("mediaSession" in navigator) || typeof MediaMetadata === "undefined") return;
+    try {
+      navigator.mediaSession.metadata = new MediaMetadata({ title: track.title });
+      navigator.mediaSession.setActionHandler("nexttrack", playNext);
+      navigator.mediaSession.setActionHandler("play", function () {
+        el.audio.play().catch(function () {});
+      });
+      navigator.mediaSession.setActionHandler("pause", function () {
+        el.audio.pause();
+      });
+    } catch (err) { /* 老 webview 不支持就算了 */ }
+  }
+
+  function load(track, autoplay) {
+    state.current = track;
+    el.audio.src = track.url;
+    setTitle(track.title, false);
+    setProgress(0);
+    announce(track);
+    if (autoplay) {
+      el.audio.play().catch(function () {
+        setPlaying(false);
+        el.player.classList.add("needs-tap");   // 浏览器不让自动放，点一下就好
+      });
+    }
+  }
+
+  function playNext() {
+    if (!state.tracks.length) { el.picker.click(); return; }
+    load(state.tracks[nextIndex()], true);
+  }
+
+  function toggle() {
+    if (!state.tracks.length) { el.picker.click(); return; }
+    if (!state.current) { playNext(); return; }
+    if (el.audio.paused) {
+      el.audio.play().catch(function () {
+        el.player.classList.add("needs-tap");
+      });
+    } else {
+      el.audio.pause();
+    }
+  }
+
+  el.audio.addEventListener("play", function () {
+    state.failures = 0;
+    setPlaying(true);
+  });
+  el.audio.addEventListener("pause", function () { setPlaying(false); });
+  el.audio.addEventListener("ended", function () { playNext(); });
+  el.audio.addEventListener("timeupdate", function () {
+    var d = el.audio.duration;
+    if (isFinite(d) && d > 0) setProgress(el.audio.currentTime / d);
+  });
+  el.audio.addEventListener("error", function () {
+    if (!state.current || !state.tracks.length) return;
+    setPlaying(false);
+    state.failures += 1;
+    if (state.failures > Math.min(3, state.tracks.length)) {
+      // 路径全失效（歌被挪走 / 改名了），退回手动选文件夹
+      state.tracks = [];
+      state.current = null;
+      enterPickMode();
+      return;
+    }
+    setTimeout(playNext, 300);   // 坏掉一首就顺手跳过
+  });
+
+  el.play.addEventListener("click", function (e) {
+    e.stopPropagation();
+    toggle();
+  });
+  el.next.addEventListener("click", function (e) {
+    e.stopPropagation();
+    playNext();
+  });
+  el.player.addEventListener("click", function (e) {
+    if (e.target.closest("button")) return;
+    toggle();
+  });
+
+  window.addEventListener("keydown", function (e) {
+    if (e.code === "Space" || e.key === "Enter") {
+      e.preventDefault();
+      toggle();
+    } else if (e.key === "ArrowRight") {
+      e.preventDefault();
+      playNext();
+    }
+  });
+
+  function start(tracks) {
+    state.tracks = (tracks || []).filter(function (t) { return t && t.url; });
+    if (!state.tracks.length) { enterPickMode(); return; }
+    state.order = [];
+    state.current = null;
+    load(state.tracks[nextIndex()], true);
+  }
+
+  function boot() {
+    // 静态托管 / 双击：直接用生成好的歌单
+    if (baked.length) { start(baked); return; }
+    enterPickMode();
+  }
+
+  boot();
+})();
+</script>
+</body>
+</html>
