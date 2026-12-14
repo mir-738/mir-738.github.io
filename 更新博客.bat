@@ -2,18 +2,22 @@
 setlocal
 cd /d "%~dp0"
 
-echo === 提交并推送博客更新 ===
+echo === 同步歌曲 + 提交并推送博客更新 ===
 echo.
 
-echo [1/4] 检查 GitHub 连接，走 Watt Toolkit 加速...
+echo [1/5] 检查 GitHub 连接，走 Watt Toolkit 加速...
 git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=15 ls-remote --heads origin >nul 2>nul
 if errorlevel 1 goto nogithub
 
-echo [2/4] 清理旧的代理设置...
+echo [2/5] 同步 D:\歌曲 到网站...
+call :sync
+if errorlevel 1 goto syncfail
+
+echo [3/5] 清理旧的代理设置...
 git config --local --unset http.proxy >nul 2>nul
 git config --local --unset https.proxy >nul 2>nul
 
-echo [3/4] 添加并提交...
+echo [4/5] 添加并提交...
 git add .
 if errorlevel 1 goto addfail
 
@@ -22,7 +26,7 @@ if "%msg%"=="" set "msg=update %date% %time%"
 git commit -m "%msg%"
 if errorlevel 1 echo [提示] 没有新改动可提交，继续推送。
 
-echo [4/4] 推送到 GitHub...
+echo [5/5] 推送到 GitHub...
 git push
 if errorlevel 1 goto pushfail
 
@@ -41,6 +45,12 @@ echo.
 pause
 exit /b 1
 
+:syncfail
+echo.
+echo [错误] 同步歌曲失败，请把上面的报错发给我。
+pause
+exit /b 1
+
 :addfail
 echo [错误] git add 失败，请把上面的报错发给我。
 pause
@@ -56,3 +66,15 @@ echo   3. 需要登录：用户名填 GitHub 用户名，密码填 PAT 个人访问令牌
 echo.
 pause
 exit /b 1
+
+:sync
+set "PY=python"
+python -c "import sys" >nul 2>nul
+if errorlevel 1 set "PY=py -3"
+%PY% -c "import sys" >nul 2>nul
+if errorlevel 1 (
+  echo [提示] 没找到 Python，跳过同步歌曲。
+  exit /b 0
+)
+%PY% sync_music.py
+exit /b %errorlevel%
