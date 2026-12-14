@@ -4,6 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>随机播放</title>
+<link rel="preconnect" href="https://gcore.jsdelivr.net" crossorigin />
 <script>
   // 在 iframe 里（飞书）保持透明，让文档底色透上来；独立打开时给页面一个像样的底色
   try {
@@ -221,6 +222,7 @@
   "use strict";
 
   var params = new URLSearchParams(location.search);
+  var AUDIO_CDN = params.get("cdn") === "off" ? "" : "https://gcore.jsdelivr.net/gh/mir-738/mir-738.github.io@main/music/";
   var theme = params.get("theme");
   if (theme === "dark" || theme === "light") {
     document.documentElement.setAttribute("data-theme", theme);
@@ -250,7 +252,8 @@
     tracks: [],
     order: [],       // 洗好的牌，pop 一张放一首，放完一轮再洗
     current: null,
-    failures: 0
+    failures: 0,
+    altTried: false
   };
 
   function shuffle(list) {
@@ -350,9 +353,15 @@
     } catch (err) { /* 老 webview 不支持就算了 */ }
   }
 
+  function audioSrc(track) {
+    if (AUDIO_CDN && track.url.indexOf("songs/") === 0) return AUDIO_CDN + track.url;
+    return track.url;
+  }
+
   function load(track, autoplay) {
     state.current = track;
-    el.audio.src = track.url;
+    state.altTried = false;
+    el.audio.src = audioSrc(track);
     setTitle(track.title, false);
     setProgress(0);
     announce(track);
@@ -394,6 +403,12 @@
   el.audio.addEventListener("error", function () {
     if (!state.current || !state.tracks.length) return;
     setPlaying(false);
+    if (!state.altTried && state.current.url && audioSrc(state.current) !== state.current.url) {
+      state.altTried = true;
+      el.audio.src = state.current.url;
+      el.audio.play().catch(function (err) { el.player.classList.add("needs-tap"); });
+      return;
+    }
     state.failures += 1;
     if (state.failures > Math.min(3, state.tracks.length)) {
       // 路径全失效（歌被挪走 / 改名了），退回手动选文件夹
