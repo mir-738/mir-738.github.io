@@ -222,7 +222,7 @@
   "use strict";
 
   var params = new URLSearchParams(location.search);
-  var AUDIO_CDN = params.get("cdn") === "off" ? "" : "https://gcore.jsdelivr.net/gh/mir-738/mir-738.github.io@main/music/";
+  var AUDIO_CDN = params.get("cdn") === "off" ? "" : "https://gcore.jsdelivr.net/gh/mir-738/mir-738.github.io@1cd66317f58260698da5aae9d407f1e030ae9f9b/music/";
   var theme = params.get("theme");
   if (theme === "dark" || theme === "light") {
     document.documentElement.setAttribute("data-theme", theme);
