@@ -24,14 +24,19 @@ echo [4/6] 添加并提交...
 git add .
 if errorlevel 1 goto addfail
 git commit -m "update blog"
-if errorlevel 1 echo [提示] 没有新改动可提交。
+if errorlevel 1 goto nopin
 
 echo [5/6] 锁定 CDN 版本...
 %PY% pin_cdn.py
 if errorlevel 1 goto pinfail
 git add -- music/index.html
 git commit -m "pin CDN version" >nul 2>nul
+goto pushstep
 
+:nopin
+echo [提示] 没有新改动，跳过 CDN 锁定。
+
+:pushstep
 echo [6/6] 推送到 GitHub...
 git push
 if errorlevel 1 goto pushfail
